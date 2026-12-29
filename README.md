@@ -121,3 +121,11 @@ Look for:
 - Match sample rate to **`48000 Hz`**, **`16-bit PCM`**, **`2 ch`** (avoids plugin resampling).
 - Keep the Voicemeeter bus/device buffer small (`256–512` samples at 48 kHz = `5–11 ms`).
 - Remember: in a multi-speaker setup (PC fronts + Station rear), add matching **delay/sync offset** on the faster output (Voicemeeter `System Settings -> Buffering / Delay`) so all speakers arrive in phase.
+
+## Станции на Android
+
+Для Яндекс Станции 1 на Android нужен отдельный пакет `jarvis-plugin-android-arm64.zip`: программа для Linux-станций на Android не подходит. Пакет собирается из готового `jarvis-plugin-arm64.zip`, нужен Android NDK r25 или новее:
+
+```sh
+sh scripts/android.sh путь/к/jarvis-plugin-arm64.zip
+```

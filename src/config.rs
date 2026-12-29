@@ -43,7 +43,8 @@ impl Default for VbanConfig {
             jitter_ms: 40,
             alsa_buffer_ms: 60,
             idle_timeout_s: 3,
-            output_rate: 96_000,
+            // Android has only mini1-pcm (48 kHz at most): no 96 kHz dmix there.
+            output_rate: if cfg!(target_os = "android") { 48_000 } else { 96_000 },
             auto_resample: true,
             mono_to_stereo: true,
         }
@@ -91,7 +92,7 @@ impl VbanConfig {
             cfg.idle_timeout_s = v.clamp(1, 30) as u16;
         }
         if let Some(v) = map.get("output_rate").and_then(as_u64) {
-            cfg.output_rate = if v == 48_000 { 48_000 } else { 96_000 };
+            cfg.output_rate = if v == 48_000 || cfg!(target_os = "android") { 48_000 } else { 96_000 };
         }
         if let Some(v) = map.get("auto_resample").and_then(as_bool) {
             cfg.auto_resample = v;

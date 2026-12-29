@@ -33,6 +33,19 @@ pub fn stereo_to_quad_s16le(stereo: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `mini1-pcm` on an Android Station takes mono: mix stereo S16_LE down.
+#[cfg(any(target_os = "android", test))]
+fn to_mono(stereo: &[u8]) -> Vec<u8> {
+    stereo
+        .chunks_exact(4)
+        .flat_map(|frame| {
+            let left = i16::from_le_bytes([frame[0], frame[1]]) as i32;
+            let right = i16::from_le_bytes([frame[2], frame[3]]) as i32;
+            (((left + right) / 2) as i16).to_le_bytes()
+        })
+        .collect()
+}
+
 pub struct AlsaSink {
     spec: Option<OutputSpec>,
     backend: Option<Backend>,
@@ -406,7 +419,16 @@ mod aplay {
     impl AplayProc {
         pub fn spawn(spec: &OutputSpec) -> Result<Self, String> {
             let period_us = aplay_period_us(spec.buffer_us);
+            // Android has no aplay: the core installs mini1-pcm (mono S16_LE).
+            #[cfg(target_os = "android")]
+            let mut cmd = {
+                let mut cmd = Command::new("/data/opt/jarvisd/mini1-pcm");
+                cmd.arg(spec.rate.to_string());
+                cmd
+            };
+            #[cfg(not(target_os = "android"))]
             let mut cmd = Command::new(APLAY_BIN);
+            #[cfg(not(target_os = "android"))]
             cmd.arg("-q")
                 .arg("-f")
                 .arg("S16_LE")
@@ -420,13 +442,16 @@ mod aplay {
                 .arg("1")
                 .arg(format!("--buffer-time={}", spec.buffer_us))
                 .arg(format!("--period-time={period_us}"));
-            if !spec.device.is_empty() && spec.device != "default" {
-                cmd.arg("-D").arg(&spec.device);
-            }
-            if spec.device == "mixer" {
-                cmd.arg("--disable-resample")
-                    .arg("--disable-channels")
-                    .arg("--disable-format");
+            #[cfg(not(target_os = "android"))]
+            {
+                if !spec.device.is_empty() && spec.device != "default" {
+                    cmd.arg("-D").arg(&spec.device);
+                }
+                if spec.device == "mixer" {
+                    cmd.arg("--disable-resample")
+                        .arg("--disable-channels")
+                        .arg("--disable-format");
+                }
             }
             cmd.stdin(Stdio::piped())
                 .stdout(Stdio::null())
@@ -463,6 +488,8 @@ mod aplay {
         }
 
         pub fn write_all(&mut self, data: &[u8]) -> Result<(), String> {
+            #[cfg(target_os = "android")]
+            let data = &super::to_mono(data);
             let stdin = self.stdin.as_mut().ok_or("aplay closed")?;
             stdin
                 .write_all(data)
@@ -510,6 +537,16 @@ mod tests {
             .map(|c| i16::from_le_bytes([c[0], c[1]]))
             .collect();
         assert_eq!(samples, vec![100, -200, 100, -200, 300, -400, 300, -400]);
+    }
+
+    #[test]
+    fn to_mono_averages_channels() {
+        let stereo: Vec<u8> = [100i16, 300, -200, -400]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let mono: Vec<u8> = [200i16, -300].iter().flat_map(|s| s.to_le_bytes()).collect();
+        assert_eq!(to_mono(&stereo), mono);
     }
 
     #[test]
